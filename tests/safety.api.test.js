@@ -34,6 +34,29 @@ describe('Booking API safety', () => {
     assert.equal((await post(JSON.stringify({...valid, roomId: 9999}))).status, 400);
   });
 
+  it('rejects oversized POST /api/bookings payloads with 413 without storing them', async () => {
+    for (const size of [200_000, 2_000_000]) {
+      const res = await post(
+        JSON.stringify({
+          ...valid,
+          owner: 'OversizeTest',
+          title: 'A'.repeat(size),
+          date: '2030-06-10',
+        }),
+      );
+      assert.equal(res.status, 413);
+      assert.equal(typeof res.body.error, 'string');
+      assert.ok(res.body.error.length > 0);
+    }
+
+    const stored = await server.api('/api/bookings?owner=OversizeTest');
+    assert.equal(stored.status, 200);
+    assert.deepEqual(stored.body, []);
+
+    const health = await server.api('/api/health');
+    assert.equal(health.status, 200);
+  });
+
   it('moves a booking to a free time', async () => {
     assert.equal((await post(JSON.stringify({...valid, date: '2030-05-07'}))).status, 201);
     const list = (await server.api('/api/bookings')).body;

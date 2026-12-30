@@ -37,6 +37,26 @@ const send = (response, status, body) => {
   response.end(JSON.stringify(body));
 };
 
+const MAX_BOOKING_BODY_BYTES = 16 * 1024;
+
+const readLimitedBody = async (request, maxBytes = MAX_BOOKING_BODY_BYTES) => {
+  let totalBytes = 0;
+  let exceeded = false;
+  const chunks = [];
+  for await (const chunk of request) {
+    const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    totalBytes += buf.length;
+    if (totalBytes > maxBytes) {
+      exceeded = true;
+      chunks.length = 0;
+      continue;
+    }
+    chunks.push(buf);
+  }
+  if (exceeded) return {tooLarge: true, raw: ''};
+  return {tooLarge: false, raw: Buffer.concat(chunks).toString('utf8')};
+};
+
 const sendStatic = (response, filePath, headOnly) => {
   const ext = extname(filePath).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
@@ -105,8 +125,11 @@ createServer(async (request, response) => {
   }
 
   if (request.method === 'POST' && url.pathname === '/api/bookings') {
-    let raw = '';
-    for await (const chunk of request) raw += chunk;
+    const bodyResult = await readLimitedBody(request);
+    if (bodyResult.tooLarge) {
+      return send(response, 413, {error: 'Dữ liệu gửi lên quá lớn'});
+    }
+    const raw = bodyResult.raw;
     let body;
     try {
       body = JSON.parse(raw) || {};
